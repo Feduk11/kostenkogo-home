@@ -77,7 +77,7 @@ window.addEventListener('resize',()=>{if(rows.length)chart()});
 let online=false,pending=null,draft=null,sending=false;
 function ready(){
  const r=rows[0],goal=el('goal').valueAsNumber;
- return online&&!sending&&!pending&&r?.fresh&&Date.now()-readingTime(r)<720000&&Number.isFinite(r.target)&&Number.isInteger(goal)&&goal>=10&&goal<=85&&goal!==r.target;
+ return online&&!sending&&!pending&&r?.fresh&&Date.now()-readingTime(r)<180000&&Number.isFinite(r.target)&&Number.isInteger(goal)&&goal>=10&&goal<=85&&goal!==r.target;
 }
 function buttons(){el('apply').disabled=!ready()}
 function selectGoal(v){el('goal').value=v;buttons()}
@@ -151,19 +151,25 @@ function logout(message=''){
  try{sessionStorage.removeItem(sessionKey)}catch{}
  online=false;pending=null;el('confirm').close();token='';rows=[];clearInterval(timer);el('panel').hidden=el('exit').hidden=true;el('login').hidden=false;put('error',message);
 }
+function mergeHistory(previous,updates){
+ const cutoff=Date.now()-7*86400000;
+ const byTime=new Map(previous.map(r=>[r.ts,r]));
+ for(const r of updates)byTime.set(r.ts,r);
+ return Array.from(byTime.values()).filter(r=>readingTime(r)>cutoff).sort((a,b)=>readingTime(b)-readingTime(a));
+}
 async function refresh(){
  let session=token;
  try{
  session=await accessToken();
  if(!session)return;
- const res=await fetch(base+'/functions/v1/boiler-sync',{method:'POST',headers:{apikey,Authorization:'Bearer '+session,'Content-Type':'application/json'},body:'{"action":"history"}',signal:AbortSignal.timeout(15000)});
+ const res=await fetch(base+'/functions/v1/boiler-sync',{method:'POST',headers:{apikey,Authorization:'Bearer '+session,'Content-Type':'application/json'},body:JSON.stringify({action:'history',since:rows[0]?.ts}),signal:AbortSignal.timeout(15000)});
  if(session!==token)return;
  if(res.status===401||res.status===403)return logout('Сеанс истёк или доступ закрыт.');
  if(!res.ok)throw Error();
  const data=await res.json();if(session!==token)return;
- rows=data;const r=rows[0];if(!r)throw Error('No data');
+ rows=mergeHistory(rows,data);const r=rows[0];if(!r)throw Error('No data');
  el('panel').hidden=el('exit').hidden=false;el('login').hidden=true;
- const stale=!r.fresh||Date.now()-Date.parse(r.ts)>720000;renderTarget(r,stale);
+ const stale=!r.fresh||Date.now()-Date.parse(r.ts)>=180000;renderTarget(r,stale);
  put('note',stale?'Данные устарели. Показан последний замер.':r.status);
  put('flow',fmt(r.flow,'°C'));put('target','Цель '+fmt(r.target,' °C'));
  put('stamp','Последний опрос '+date(r.ts));put('heat',stale?'Нет свежих данных':r.heating===true?'Нагрев при опросе':r.heating===false?'Без нагрева при опросе':'—');

@@ -37,13 +37,36 @@ async function refresh(){
  put('pressure',fmt(r.pressure,' бар',2));put('outside',fmt(r.outside,'°C'));put('power',fmt(r.modulation,'%',0));chart();
  }catch{if(session===token){if(el('panel').hidden)logout('Сервис недоступен. Повторите вход позже.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи')}}}
 }
+const redirect='https://feduk11.github.io/kostenkogo-home/';
+const encode=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+const storageKey='kostenkogo.pkce';
 el('login').onsubmit=async e=>{
- e.preventDefault();put('error','Проверяем доступ…');
- const password=el('password').value;el('password').value='';
+ e.preventDefault();
  try{
- const res=await fetch(base+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify({email:el('mail').value.trim(),password})});
- if(!res.ok)return logout('Вход не выполнен. Проверьте данные учётной записи.');
- token=(await res.json()).access_token;await refresh();if(token)timer=setInterval(refresh,60000);
- }catch{logout('Ошибка подключения к Supabase.')}
+ const verifier=encode(crypto.getRandomValues(new Uint8Array(48)));
+ const challenge=encode(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
+ sessionStorage.setItem(storageKey,verifier);
+ const params=new URLSearchParams({provider:'google',redirect_to:redirect,code_challenge:challenge,code_challenge_method:'s256',prompt:'select_account'});
+ location.assign(base+'/auth/v1/authorize?'+params);
+ }catch{logout('Разрешите хранение данных сайта в браузере для входа.')}
 };
+async function completeLogin(){
+ const params=new URLSearchParams(location.search);
+ const code=params.get('code');
+ if(!code&&!params.has('error')&&!location.hash.includes('error='))return;
+ history.replaceState(null,'',location.pathname);
+ el('google').disabled=true;
+ try{
+ const verifier=sessionStorage.getItem(storageKey);
+ sessionStorage.removeItem(storageKey);
+ if(!code||!verifier)return logout('Вход не завершён. Попробуйте ещё раз в этой вкладке.');
+ put('error','Проверяем доступ…');
+ const res=await fetch(base+'/auth/v1/token?grant_type=pkce',{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify({auth_code:code,code_verifier:verifier})});
+ if(!res.ok)return logout('Не удалось завершить вход. Войдите ещё раз.');
+ token=(await res.json()).access_token;
+ await refresh();if(token)timer=setInterval(refresh,60000);
+ }catch{logout('Ошибка подключения к Supabase.')}
+ finally{el('google').disabled=false}
+}
+completeLogin();
 el('period').onchange=chart;el('exit').onclick=()=>logout();el('refresh').onclick=refresh;

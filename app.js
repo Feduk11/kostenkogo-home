@@ -21,29 +21,62 @@ el('prefs').onsubmit=e=>{
  try{localStorage.setItem(prefsKey,JSON.stringify(prefs));put('feedback','Настройки сохранены. Котёл не изменён.')}catch{put('feedback','Настройки действуют только до закрытия страницы.')}
  el('settings').open=false;profiles();chart();
 };
+function stageLabel(r,stale){
+ if(stale||!r.fresh)return '—';
+ if(r.heating===false&&r.modulation===0)return 'Выкл.';
+ if(r.heating!==true)return '—';
+ return new Map([[33,'2 кВт'],[66,'4 кВт'],[100,'6 кВт']]).get(r.modulation)??'—';
+}
 function chart(){
- const points=rows.filter(r=>readingTime(r)>Date.now()-Number(el('period').value)*3600000).reverse();
- const key=el('metric').value,svg=el('plot'),w=Math.max(235,Math.floor(svg.clientWidth));
+ drawHistory(false);
+ drawHistory(true);
+}
+function drawHistory(pressure){
+ const points=rows.filter(r=>readingTime(r)>Date.now()-Number(el(pressure?'pressurePeriod':'period').value)*3600000).reverse();
+ const key=pressure?'pressure':el('metric').value,svg=el(pressure?'pressurePlot':'plot'),w=Math.max(235,Math.floor(svg.clientWidth));
  svg.setAttribute('viewBox','0 0 '+w+' 180');svg.innerHTML='';
+ const bounds=pressure?'pressureBounds':'extremes',range=pressure?'pressureRange':'range';
+ const color=pressure?'#147ca6':'#10846e';
+ if(pressure){
+ put('pressureNow',fmt(rows[0]?.pressure,' бар',2));
+ put('pressurePoint','');
+ svg.onpointermove=svg.onpointerdown=svg.onpointerleave=null;
+ }
  const get=r=>r[key];
  const valid=points.filter(r=>r.fresh&&Number.isFinite(get(r)));
- put('extremes','');
- if(valid.length<2){put('range','Для графика нужны два свежих замера.');return}
+ put(bounds,'');
+ if(valid.length<2){put(range,'Для графика нужны два свежих замера.');return}
  const first=readingTime(valid[0]),last=readingTime(valid.at(-1)),v=valid.map(get);
  const min=Math.min(...v),max=Math.max(...v),pad=Math.max(key==='pressure'?0.02:key==='modulation'?1:0.2,(max-min)*.12);
  const lo=min-pad,hi=max+pad,n=key==='pressure'?2:key==='modulation'?0:1;
- put('extremes','Мин. '+fmt(min,'',n)+' · Макс. '+fmt(max,'',n));
+ put(bounds,'Мин. '+fmt(min,'',n)+' · Макс. '+fmt(max,'',n));
  const y=x=>153-134*(x-lo)/(hi-lo);
- let path='',prev=0,dots='';
+ let path='',prev=0,dots='';const coords=[];
  for(const r of points){
  if(!r.fresh||!Number.isFinite(get(r))){prev=0;continue}
  const t=readingTime(r),x=44+(w-53)*(t-first)/(last-first),level=y(get(r));
+ if(pressure)coords.push({x,y:level,t,value:get(r)});
  path+=(t-prev>420000?'M':'L')+x+' '+level+' ';prev=t;
- if(valid.length<70||t===last)dots+='<circle cx="'+x+'" cy="'+level+'" r="3" fill="#14816f"/>';
+ if(valid.length<70||t===last)dots+='<circle cx="'+x+'" cy="'+level+'" r="3" fill="'+color+'"/>';
  }
- svg.innerHTML=[hi,(hi+lo)/2,lo].map(val=>'<text x="0" y="'+(y(val)+4)+'" fill="#577168" font-size="12">'+fmt(val,'',n)+'</text><path stroke="#dce8df" stroke-dasharray="4 4" d="M44 '+y(val)+'H'+w+'"/>').join('')+'<path d="'+path+'" stroke="#10846e" stroke-width="2.5" stroke-linejoin="round" fill="none"/>'+dots;
- put('range',date(first)+' — '+date(last)+' · '+valid.length+' замеров');
+ svg.innerHTML=[hi,(hi+lo)/2,lo].map(val=>'<text x="0" y="'+(y(val)+4)+'" fill="#577168" font-size="12">'+fmt(val,'',n)+'</text><path stroke="#dce8df" stroke-dasharray="4 4" d="M44 '+y(val)+'H'+w+'"/>').join('')+'<path d="'+path+'" stroke="'+color+'" stroke-width="2.5" stroke-linejoin="round" fill="none"/>'+dots;
+ if(pressure){
+ const clock=t=>new Date(t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+ const label=t=>last-first>86400000?new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'numeric'}):clock(t);
+ svg.innerHTML+=[0,.5,1].map(f=>'<text x="'+(44+f*(w-53))+'" y="176" text-anchor="'+(f===0?'start':f===1?'end':'middle')+'" font-size="11" fill="#577168">'+label(first+f*(last-first))+'</text>').join('')+'<circle r="5" stroke="white" stroke-width="2" fill="#116484" visibility="hidden"/>';
+ const marker=svg.lastElementChild;
+ const point=e=>{
+ const rect=svg.getBoundingClientRect(),at=(e.clientX-rect.left)*w/rect.width;
+ const p=coords.reduce((best,c)=>Math.abs(at-c.x)<Math.abs(at-best.x)?c:best);
+ marker.setAttribute('cx',p.x);marker.setAttribute('cy',p.y);marker.setAttribute('visibility','visible');
+ put('pressurePoint',date(p.t)+' · '+fmt(p.value,' бар',2));
+ };
+ svg.onpointermove=svg.onpointerdown=point;
+ svg.onpointerleave=e=>{if(e.pointerType==='mouse'){marker.setAttribute('visibility','hidden');put('pressurePoint','')}};
+ }
+ put(range,date(first)+' — '+date(last)+' · '+valid.length+' замеров');
 }
+el('pressurePeriod').onchange=()=>drawHistory(true);
 el('metric').onchange=chart;
 window.addEventListener('resize',()=>{if(rows.length)chart()});
 
@@ -140,8 +173,8 @@ async function refresh(){
  put('note',stale?'Данные устарели. Показан последний замер.':r.status);
  put('flow',fmt(r.flow,'°C'));put('target','Цель '+fmt(r.target,' °C'));
  put('stamp','Опрос '+date(r.ts));put('heat',stale?'Нет свежих данных':r.heating===true?'Идёт нагрев':r.heating===false?'Без нагрева':'—');
- put('pressure',fmt(r.pressure,' бар',2));put('outside',fmt(r.outside,'°C'));put('power',fmt(r.modulation,'%',0));chart();
- }catch{if(session===token){if(el('panel').hidden)put('error','Сервис недоступен. Повторим запрос через минуту.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи');online=false;buttons()}}}
+ put('pressure',fmt(r.pressure,' бар',2));put('outside',fmt(r.outside,'°C'));put('stage',stageLabel(r,stale));put('power',stale?'—':fmt(r.modulation,'%',0));chart();
+ }catch{if(session===token){if(el('panel').hidden)put('error','Сервис недоступен. Повторим запрос через минуту.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи');put('stage','—');put('power','—');online=false;buttons()}}}
 }
 const redirect='https://feduk11.github.io/kostenkogo-home/';
 const encode=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');

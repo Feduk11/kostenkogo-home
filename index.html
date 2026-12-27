@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kostenkogo Home · Отопление</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4ef;color:#143933;font:16px/1.45 system-ui}main{max-width:920px;margin:auto;padding:5vh 18px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header{font-weight:690;font-size:19px;margin-bottom:6vh}i{font-style:normal;background:#ffb36b;padding:6px 10px;border-radius:12px;margin-right:8px}article,form{padding:clamp(20px,4vw,36px);background:white;border-radius:24px;margin:14px 0}form{max-width:430px;margin:10vh auto}h1,h2,p{margin:0 0 12px}h1{font-size:30px;letter-spacing:-1px}h2{font-size:18px}button,input,select{font:inherit;border:0;border-radius:12px;padding:12px;background:#e6ece7;color:inherit}button,select{cursor:pointer}form input,form button{width:100%;margin:6px 0 16px}form button,.hero{background:#123d36;color:white}small{font-size:14px;opacity:.8}.hero strong{display:block;font-size:clamp(56px,10vw,94px);font-weight:540;letter-spacing:-.06em}.hero b{color:#ffc185}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.metrics article{margin:0;padding:20px}.metrics strong{display:block;font-size:25px}svg{width:100%;display:block;margin:18px 0}#error{color:#9e391c}#note{color:#864110}footer{margin-top:22px;font-size:13px} @media(max-width:550px){.metrics{gap:6px}.metrics article{padding:14px 7px;border-radius:14px}.metrics strong{font-size:18px}.metrics small{font-size:12px}.row{flex-wrap:wrap}header{font-size:16px}}
+</style>
+<main><header><span><i>⌂</i> Kostenkogo Home</span><button id="exit" hidden>Выйти</button></header>
+<form id="login"><h1>Домашнее отопление</h1><p>Войдите с учётной записью «Кузнецкого округа».</p>
+<label>Электронная почта<input type="email" autocomplete="username" required id="mail"></label>
+<label>Пароль<input type="password" autocomplete="current-password" required id="password"></label>
+<button>Открыть панель</button><div id="error" role="alert"></div></form>
+<section hidden id="panel"><div class="row"><h1>Отопление</h1><button id="refresh">Обновить</button></div><p id="note" role="status"></p>
+<article class="hero"><div class="row"><small>ЭВАН EXPERT PLUS · Подача</small><b id="heat"></b></div><strong id="flow"></strong><div class="row"><span id="target"></span><small id="stamp"></small></div></article>
+<div class="metrics"><article><small>Давление</small><strong id="pressure"></strong></article><article><small>Модуляция</small><strong id="power"></strong></article><article><small>На улице</small><strong id="outside"></strong></article></div>
+<article><div class="row"><h2>Подача, °C</h2><select aria-label="Период" id="period"><option value="24">За сутки</option><option value="6">За 6 часов</option><option value="168">За неделю</option></select></div>
+<svg viewBox="0 0 660 185" role="img" aria-label="График температуры подачи"></svg><small id="range"></small></article>
+<footer>Только просмотр · Опрос каждые 5 минут · Время на вашем устройстве</footer></section></main>
+<script src="app.js"></script></html>

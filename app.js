@@ -21,12 +21,6 @@ el('prefs').onsubmit=e=>{
  try{localStorage.setItem(prefsKey,JSON.stringify(prefs));put('feedback','Настройки сохранены. Котёл не изменён.')}catch{put('feedback','Настройки действуют только до закрытия страницы.')}
  el('settings').open=false;profiles();chart();
 };
-function stageLabel(r,stale){
- if(stale||!r.fresh)return '—';
- if(r.heating===false&&r.modulation===0)return 'Выкл.';
- if(r.heating!==true)return '—';
- return new Map([[33,'2 кВт'],[66,'4 кВт'],[100,'6 кВт']]).get(r.modulation)??'—';
-}
 function chart(){
  drawHistory(false);
  drawHistory(true);
@@ -172,9 +166,9 @@ async function refresh(){
  const stale=!r.fresh||Date.now()-Date.parse(r.ts)>720000;renderTarget(r,stale);
  put('note',stale?'Данные устарели. Показан последний замер.':r.status);
  put('flow',fmt(r.flow,'°C'));put('target','Цель '+fmt(r.target,' °C'));
- put('stamp','Опрос '+date(r.ts));put('heat',stale?'Нет свежих данных':r.heating===true?'Идёт нагрев':r.heating===false?'Без нагрева':'—');
- put('pressure',fmt(r.pressure,' бар',2));put('outside',fmt(r.outside,'°C'));put('stage',stageLabel(r,stale));put('power',stale?'—':fmt(r.modulation,'%',0));chart();
- }catch{if(session===token){if(el('panel').hidden)put('error','Сервис недоступен. Повторим запрос через минуту.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи');put('stage','—');put('power','—');online=false;buttons()}}}
+ put('stamp','Последний опрос '+date(r.ts));put('heat',stale?'Нет свежих данных':r.heating===true?'Нагрев при опросе':r.heating===false?'Без нагрева при опросе':'—');
+ put('pressure',fmt(r.pressure,' бар',2));put('outside',fmt(r.outside,'°C'));put('power',stale?'—':fmt(r.modulation,'%',0));chart();
+ }catch{if(session===token){if(el('panel').hidden)put('error','Сервис недоступен. Повторим запрос через минуту.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи');put('power','—');online=false;buttons()}}}
 }
 const redirect='https://feduk11.github.io/kostenkogo-home/';
 const encode=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');

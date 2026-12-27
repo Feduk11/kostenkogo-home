@@ -3,10 +3,10 @@
 <meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f3f5ef"><title>Kostenkogo Home · Отопление</title>
-<link rel="stylesheet" href="home.css?v=4"></head>
+<link rel="stylesheet" href="home.css?v=5"></head>
 <body><main>
 <header><div class="brand"><svg viewBox="0 0 32 32" width="36" height="36" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#163f36"/><path d="M7 15l9-8 9 8v10H7z" fill="none" stroke="#f9ba76" stroke-width="2"/><path d="M13 21v-5m6 5v-5" stroke="white" stroke-width="2"/></svg>Kostenkogo Home</div><button id="exit" hidden>Выйти</button></header>
-<form id="login"><div class="eyebrow">ЭВАН EXPERT PLUS</div><h1>Отопление дома</h1><p>Температура, управление и расход энергии в одной панели.</p>
+<form id="login"><div class="eyebrow">ЭВАН EXPERT PLUS</div><h1>Отопление дома</h1><p>Показания котла и управление отоплением.</p>
 <button class="solid" id="google">Войти через Google</button><p id="error" role="alert"></p></form>
 <section hidden id="panel">
 <div class="row"><h1>Отопление</h1><button id="refresh">↻ Обновить</button></div>
@@ -20,9 +20,9 @@
 <div class="step"><button id="minus" aria-label="Уменьшить на градус">−</button><label><input id="goal" type="number" min="10" max="85" step="1" inputmode="numeric" aria-label="Целевая температура подачи"> °C</label><button id="plus" aria-label="Увеличить на градус">+</button></div>
 <div class="profiles"><button id="atHome">Дома</button><button id="away">Уехал</button></div>
 <button id="apply" class="solid" disabled>Изменить температуру</button><p id="feedback" role="status"></p>
-<details id="settings"><summary>Настроить профили и тариф</summary>
+<details id="settings"><summary>Настроить профили</summary>
 <p>Профили меняют только цель подачи. Настройки сохраняются в этом браузере.</p>
-<form id="prefs"><label>Дома, °C<input type="number" id="warm" min="10" max="85" placeholder="—"></label><label>Уехал, °C<input type="number" id="eco" min="10" max="85" placeholder="—"></label><label>Тариф, ₽/кВт·ч<input id="tariff" type="number" min="0" step="0.001" placeholder="—"></label><button>Сохранить настройки</button></form></details>
+<form id="prefs"><label>Дома, °C<input type="number" id="warm" min="10" max="85" placeholder="—"></label><label>Уехал, °C<input type="number" id="eco" min="10" max="85" placeholder="—"></label><button>Сохранить настройки</button></form></details>
 <a href="https://boiler.evan.ru/" target="_blank" rel="noopener noreferrer">Штатные режимы в ЭВАН ↗</a></article>
 </div>
 <article id="limits">
@@ -41,11 +41,10 @@
 <button id="schedule" hidden>Записать часы в котёл</button>
 </article>
 <dialog id="powerDialog"><h2 id="powerTitle"></h2><p id="powerQuestion"></p><button id="powerCancel">Отмена</button> <button class="solid" id="powerSend">Подтвердить</button></dialog>
-<article><div class="row"><h2>История и расход</h2><select aria-label="Период" id="period"><option value="24">За сутки</option><option value="6">За 6 часов</option><option value="168">За неделю</option></select></div>
-<div class="energy"><div>Расход, оценка<b id="energy"></b></div><div>Стоимость<b id="cost"></b></div><div>Есть данные за<b id="coverage"></b></div></div>
-<div class="row"><select id="metric" aria-label="Показатель"><option value="flow">Подача, °C</option><option value="pressure">Давление, бар</option><option value="kw">Мощность, кВт</option><option value="outside">На улице, °C</option></select><span id="extremes"></span></div>
+<article><div class="row"><h2>История показаний</h2><select aria-label="Период" id="period"><option value="24">За сутки</option><option value="6">За 6 часов</option><option value="168">За неделю</option></select></div>
+<div class="row"><select id="metric" aria-label="Показатель"><option value="flow">Подача, °C</option><option value="pressure">Давление, бар</option><option value="modulation">Модуляция, %</option><option value="outside">На улице, °C</option></select><span id="extremes"></span></div>
 <svg id="plot" role="img" aria-label="История показаний"></svg><small id="range"></small>
-<p>Оценка по модуляции ТЭНов при мощности 6 кВт. Промежутки более 7 минут и устаревшие показания исключены. Расход насоса не учитывается.</p></article>
+</article>
 <footer>Опрос каждые 5 минут · Время на вашем устройстве</footer></section></main>
 <dialog id="confirm"><h2>Изменить цель подачи?</h2><h1 id="change"></h1><p>Команда уйдёт на котёл. Если активен режим отопления, его целевая температура изменится.</p><button id="cancel">Отмена</button> <button class="solid" id="send">Подтвердить</button></dialog>
-<script src="app.js?v=4"></script></body></html>
+<script src="app.js?v=5"></script></body></html>

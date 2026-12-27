@@ -4,48 +4,34 @@ let token='',rows=[],timer;
 const fmt=(x,u,n=1)=>Number.isFinite(x)?x.toFixed(n).replace('.',',')+u:'—';
 const date=t=>new Date(t).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const readingTime=r=>Date.parse(r.ts);
-const watts=r=>r.fresh&&Number.isFinite(r.modulation)&&r.modulation>=0&&r.modulation<=100&&typeof r.heating==='boolean'?(r.heating?r.modulation*0.06:0):null;
-function estimate(points){
- let energy=0,ms=0;
- for(let i=1;i<points.length;i++){
- const a=points[i-1],b=points[i],dt=readingTime(b)-readingTime(a);
- if(dt<=0||dt>420000||watts(a)===null||watts(b)===null)continue;
- energy+=(watts(a)+watts(b))/2*dt/3600000;ms+=dt;
- }
- return {energy,ms};
-}
 const prefsKey='kostenkogo.preferences.v1';
 let prefs={};
-try{prefs=JSON.parse(localStorage.getItem(prefsKey)||'{}')}catch{}
+try{const {warm,eco}=JSON.parse(localStorage.getItem(prefsKey)||'{}');prefs={warm,eco}}catch{}
 function profiles(){
  for(const [id,key,label] of [['atHome','warm','Дома'],['away','eco','Уехал']]){
  put(id,label+(prefs[key]!=null?' · '+prefs[key]+'°':' +'));
  el(id).onclick=()=>{if(prefs[key]==null){el('settings').open=true;el(key).focus();return}selectGoal(prefs[key])};
  }
 }
-for(const key of ['warm','eco','tariff'])el(key).value=prefs[key]??'';
+for(const key of ['warm','eco'])el(key).value=prefs[key]??'';
 profiles();
 el('prefs').onsubmit=e=>{
  e.preventDefault();
- for(const key of ['warm','eco','tariff'])prefs[key]=el(key).value===''?null:Number(el(key).value);
+ for(const key of ['warm','eco'])prefs[key]=el(key).value===''?null:Number(el(key).value);
  try{localStorage.setItem(prefsKey,JSON.stringify(prefs));put('feedback','Настройки сохранены. Котёл не изменён.')}catch{put('feedback','Настройки действуют только до закрытия страницы.')}
  el('settings').open=false;profiles();chart();
 };
 function chart(){
  const points=rows.filter(r=>readingTime(r)>Date.now()-Number(el('period').value)*3600000).reverse();
- const {energy,ms}=estimate(points),minutes=Math.round(ms/60000);
- put('coverage',Math.floor(minutes/60)+' ч '+minutes%60+' мин');
- put('energy',ms?fmt(energy,' кВт·ч',2):'—');
- put('cost',prefs.tariff==null?'Нет тарифа':ms?fmt(energy*prefs.tariff,' ₽',2):'—');
  const key=el('metric').value,svg=el('plot'),w=Math.max(235,Math.floor(svg.clientWidth));
  svg.setAttribute('viewBox','0 0 '+w+' 180');svg.innerHTML='';
- const get=r=>key==='kw'?watts(r):r[key];
+ const get=r=>r[key];
  const valid=points.filter(r=>r.fresh&&Number.isFinite(get(r)));
  put('extremes','');
  if(valid.length<2){put('range','Для графика нужны два свежих замера.');return}
  const first=readingTime(valid[0]),last=readingTime(valid.at(-1)),v=valid.map(get);
- const min=Math.min(...v),max=Math.max(...v),pad=Math.max(key==='pressure'?0.02:0.2,(max-min)*.12);
- const lo=min-pad,hi=max+pad,n=key==='pressure'||key==='kw'?2:1;
+ const min=Math.min(...v),max=Math.max(...v),pad=Math.max(key==='pressure'?0.02:key==='modulation'?1:0.2,(max-min)*.12);
+ const lo=min-pad,hi=max+pad,n=key==='pressure'?2:key==='modulation'?0:1;
  put('extremes','Мин. '+fmt(min,'',n)+' · Макс. '+fmt(max,'',n));
  const y=x=>153-134*(x-lo)/(hi-lo);
  let path='',prev=0,dots='';

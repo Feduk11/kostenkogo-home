@@ -67,8 +67,10 @@ el('cancel').onclick=()=>el('confirm').close();
 el('send').onclick=async()=>{
  el('confirm').close();
  if(!ready()||draft.expected!==rows[0].target||draft.goal!==el('goal').valueAsNumber)return put('feedback','Данные изменились. Проверьте цель ещё раз.');
- const session=token;sending=true;buttons();put('feedback','Отправляем команду…');
+ sending=true;buttons();put('feedback','Отправляем команду…');
  try{
+ const session=await accessToken();
+ if(!session)return;
  const res=await fetch(base+'/functions/v1/boiler-control',{method:'POST',headers:{apikey,Authorization:'Bearer '+session,'Content-Type':'application/json'},body:JSON.stringify(draft),signal:AbortSignal.timeout(22000)});
  if(session!==token)return;
  if(res.status===401||res.status===403)return logout('Войдите заново для управления.');
@@ -90,25 +92,56 @@ function renderTarget(r,stale){
  if(pending&&Date.now()-pending.time>720000){put('feedback','Нет подтверждения. Проверьте цель в ЭВАН.');pending=null}
  buttons()
 }
+const sessionKey='kostenkogo.home.auth.v1';
+let auth=null,renewal=null;
+function saveSession(data){
+ if(!data.access_token||!data.refresh_token)throw Error('Missing session');
+ auth={access_token:data.access_token,refresh_token:data.refresh_token,
+ expires_at:data.expires_at||Math.floor(Date.now()/1000)+(Number(data.expires_in)||3600)};
+ token=auth.access_token;
+ try{sessionStorage.setItem(sessionKey,JSON.stringify(auth))}catch{}
+}
+async function accessToken(){
+ if(!auth)return '';
+ if(auth.expires_at>Date.now()/1000+90)return token;
+ if(renewal)return renewal;
+ const previous=auth;
+ renewal=(async()=>{
+ const res=await fetch(base+'/auth/v1/token?grant_type=refresh_token',{
+ method:'POST',headers:{apikey,'Content-Type':'application/json'},
+ body:JSON.stringify({refresh_token:previous.refresh_token}),signal:AbortSignal.timeout(12000)});
+ if(previous!==auth)return '';
+ if([400,401,403].includes(res.status)){logout('Сеанс истёк. Войдите снова.');return ''}
+ if(!res.ok)throw Error('Session temporarily unavailable');
+ const data=await res.json();
+ if(previous!==auth)return '';
+ saveSession(data);return token;
+ })().finally(()=>{renewal=null});
+ return renewal;
+}
 function logout(message=''){
+ auth=null;
+ try{sessionStorage.removeItem(sessionKey)}catch{}
  online=false;pending=null;el('confirm').close();token='';rows=[];clearInterval(timer);el('panel').hidden=el('exit').hidden=true;el('login').hidden=false;put('error',message);
 }
 async function refresh(){
- const session=token;
+ let session=token;
  try{
+ session=await accessToken();
+ if(!session)return;
  const res=await fetch(base+'/functions/v1/boiler-sync',{method:'POST',headers:{apikey,Authorization:'Bearer '+session,'Content-Type':'application/json'},body:'{"action":"history"}',signal:AbortSignal.timeout(15000)});
  if(session!==token)return;
  if(res.status===401||res.status===403)return logout('Сеанс истёк или доступ закрыт.');
  if(!res.ok)throw Error();
  const data=await res.json();if(session!==token)return;
- rows=data;const r=rows[0];if(!r)return logout('Данных пока нет.');
+ rows=data;const r=rows[0];if(!r)throw Error('No data');
  el('panel').hidden=el('exit').hidden=false;el('login').hidden=true;
  const stale=!r.fresh||Date.now()-Date.parse(r.ts)>720000;renderTarget(r,stale);
  put('note',stale?'Данные устарели. Показан последний замер.':r.status);
  put('flow',fmt(r.flow,'°C'));put('target','Цель '+fmt(r.target,' °C'));
  put('stamp','Опрос '+date(r.ts));put('heat',stale?'Нет свежих данных':r.heating===true?'Идёт нагрев':r.heating===false?'Без нагрева':'—');
  put('pressure',fmt(r.pressure,' бар',2));put('outside',fmt(r.outside,'°C'));put('power',fmt(r.modulation,'%',0));chart();
- }catch{if(session===token){if(el('panel').hidden)logout('Сервис недоступен. Повторите вход позже.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи');online=false;buttons()}}}
+ }catch{if(session===token){if(el('panel').hidden)put('error','Сервис недоступен. Повторим запрос через минуту.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи');online=false;buttons()}}}
 }
 const redirect='https://feduk11.github.io/kostenkogo-home/';
 const encode=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
@@ -126,7 +159,18 @@ el('login').onsubmit=async e=>{
 async function completeLogin(){
  const params=new URLSearchParams(location.search);
  const code=params.get('code');
- if(!code&&!params.has('error')&&!location.hash.includes('error='))return;
+ if(!code&&!params.has('error')&&!location.hash.includes('error=')){
+ try{
+ const saved=JSON.parse(sessionStorage.getItem(sessionKey)||'null');
+ if(!saved)return;
+ saveSession(saved);
+ el('google').disabled=true;
+ put('error','Восстанавливаем сеанс…');
+ await refresh();if(token)timer=setInterval(refresh,60000);
+ }catch{logout('Войдите снова.')}
+ finally{el('google').disabled=false}
+ return;
+ }
  history.replaceState(null,'',location.pathname);
  el('google').disabled=true;
  try{
@@ -136,13 +180,18 @@ async function completeLogin(){
  put('error','Проверяем доступ…');
  const res=await fetch(base+'/auth/v1/token?grant_type=pkce',{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify({auth_code:code,code_verifier:verifier})});
  if(!res.ok)return logout('Не удалось завершить вход. Войдите ещё раз.');
- token=(await res.json()).access_token;
+ saveSession(await res.json());
  await refresh();if(token)timer=setInterval(refresh,60000);
  }catch{logout('Ошибка подключения к Supabase.')}
  finally{el('google').disabled=false}
 }
 completeLogin();
-el('period').onchange=chart;el('exit').onclick=()=>logout();el('refresh').onclick=refresh;
+el('period').onchange=chart;el('refresh').onclick=refresh;
+el('exit').onclick=()=>{
+ const current=token;
+ logout();
+ if(current)fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey,Authorization:'Bearer '+current},keepalive:true}).catch(()=>{});
+};
 
 let periodChoice='day',chosen={day:null,night:null},actual=null,waiting=false;
 function renderLimits(){

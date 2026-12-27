@@ -157,3 +157,25 @@ async function completeLogin(){
 }
 completeLogin();
 el('period').onchange=chart;el('exit').onclick=()=>logout();el('refresh').onclick=refresh;
+
+let periodChoice='day',chosen={day:null,night:null},actual=null,waiting=false;
+function renderLimits(){
+ for(const p of ['day','night']){
+ el(p).setAttribute('aria-pressed',String(periodChoice===p));
+ put(p+'Value',actual?.online&&actual[p]!=null?actual[p]+' кВт':'—');
+ }
+ const kw=chosen[periodChoice];
+ for(const button of document.querySelectorAll('[data-kw]'))button.setAttribute('aria-pressed',String(Number(button.dataset.kw)===kw));
+ const title=periodChoice==='day'?'День':'Ночь';
+ put('selection',kw?title+' · выбрано '+kw+' кВт':title+' · выбери лимит');
+ const connected=actual?.online&&actual?.ready;
+ el('setLimit').disabled=!connected||waiting||!kw||actual[periodChoice]===kw;
+ el('schedule').hidden=!connected;
+ el('schedule').disabled=waiting;
+ put('bridgeState',!actual?.online?'Нет связи по Modbus':connected?'Связь установлена':'Управление недоступно');
+ if(!actual?.online)put('limitInfo','Только предварительный выбор. Лимиты и часы котла не проверены. Для записи нужна связь по Modbus.');
+ else if(!connected)put('limitInfo','Проверьте активацию Modbus и состояние котла.');
+}
+for(const p of ['day','night'])el(p).onclick=()=>{periodChoice=p;renderLimits()};
+for(const b of document.querySelectorAll('[data-kw]'))b.onclick=()=>{chosen[periodChoice]=Number(b.dataset.kw);renderLimits()};
+renderLimits();

@@ -3,22 +3,109 @@ const el=id=>document.getElementById(id),put=(id,v)=>el(id).textContent=v;
 let token='',rows=[],timer;
 const fmt=(x,u,n=1)=>Number.isFinite(x)?x.toFixed(n).replace('.',',')+u:'—';
 const date=t=>new Date(t).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-function chart(){
- const points=rows.filter(r=>r.fresh&&Number.isFinite(r.flow)&&Date.parse(r.ts)>Date.now()-Number(el('period').value)*3600000).reverse();
- const svg=document.querySelector('svg');svg.innerHTML='';
- if(points.length<2)return put('range','Для графика нужны хотя бы два свежих замера.');
- const a=Date.parse(points[0].ts),b=Date.parse(points.at(-1).ts),temps=points.map(r=>r.flow);
- const lo=Math.floor(Math.min(...temps))-1,hi=Math.ceil(Math.max(...temps))+1;
- let line='',prev=0;
- for(const p of points){
- const t=Date.parse(p.ts),x=54+596*(t-a)/(b-a),y=158-140*(p.flow-lo)/(hi-lo);
- line+=(t-prev>660000?'M':'L')+x+' '+y+' ';prev=t;
+const readingTime=r=>Date.parse(r.ts);
+const watts=r=>r.fresh&&Number.isFinite(r.modulation)&&r.modulation>=0&&r.modulation<=100&&typeof r.heating==='boolean'?(r.heating?r.modulation*0.06:0):null;
+function estimate(points){
+ let energy=0,ms=0;
+ for(let i=1;i<points.length;i++){
+ const a=points[i-1],b=points[i],dt=readingTime(b)-readingTime(a);
+ if(dt<=0||dt>420000||watts(a)===null||watts(b)===null)continue;
+ energy+=(watts(a)+watts(b))/2*dt/3600000;ms+=dt;
  }
- svg.innerHTML=[0,.5,1].map(f=>'<text x="0" y="'+(23+140*f)+'" fill="#466962">'+(hi-f*(hi-lo))+'</text><path stroke="#e2ece7" d="M54 '+(18+140*f)+'h596"/>').join('')+'<path fill="none" stroke="#14816f" stroke-width="3" d="'+line+'"/>';
- put('range',date(a)+' — '+date(b)+' · '+points.length+' замеров');
+ return {energy,ms};
+}
+const prefsKey='kostenkogo.preferences.v1';
+let prefs={};
+try{prefs=JSON.parse(localStorage.getItem(prefsKey)||'{}')}catch{}
+function profiles(){
+ for(const [id,key,label] of [['atHome','warm','Дома'],['away','eco','Уехал']]){
+ put(id,label+(prefs[key]!=null?' · '+prefs[key]+'°':' +'));
+ el(id).onclick=()=>{if(prefs[key]==null){el('settings').open=true;el(key).focus();return}selectGoal(prefs[key])};
+ }
+}
+for(const key of ['warm','eco','tariff'])el(key).value=prefs[key]??'';
+profiles();
+el('prefs').onsubmit=e=>{
+ e.preventDefault();
+ for(const key of ['warm','eco','tariff'])prefs[key]=el(key).value===''?null:Number(el(key).value);
+ try{localStorage.setItem(prefsKey,JSON.stringify(prefs));put('feedback','Настройки сохранены. Котёл не изменён.')}catch{put('feedback','Настройки действуют только до закрытия страницы.')}
+ el('settings').open=false;profiles();chart();
+};
+function chart(){
+ const points=rows.filter(r=>readingTime(r)>Date.now()-Number(el('period').value)*3600000).reverse();
+ const {energy,ms}=estimate(points),minutes=Math.round(ms/60000);
+ put('coverage',Math.floor(minutes/60)+' ч '+minutes%60+' мин');
+ put('energy',ms?fmt(energy,' кВт·ч',2):'—');
+ put('cost',prefs.tariff==null?'Нет тарифа':ms?fmt(energy*prefs.tariff,' ₽',2):'—');
+ const key=el('metric').value,svg=el('plot'),w=Math.max(235,Math.floor(svg.clientWidth));
+ svg.setAttribute('viewBox','0 0 '+w+' 180');svg.innerHTML='';
+ const get=r=>key==='kw'?watts(r):r[key];
+ const valid=points.filter(r=>r.fresh&&Number.isFinite(get(r)));
+ put('extremes','');
+ if(valid.length<2){put('range','Для графика нужны два свежих замера.');return}
+ const first=readingTime(valid[0]),last=readingTime(valid.at(-1)),v=valid.map(get);
+ const min=Math.min(...v),max=Math.max(...v),pad=Math.max(key==='pressure'?0.02:0.2,(max-min)*.12);
+ const lo=min-pad,hi=max+pad,n=key==='pressure'||key==='kw'?2:1;
+ put('extremes','Мин. '+fmt(min,'',n)+' · Макс. '+fmt(max,'',n));
+ const y=x=>153-134*(x-lo)/(hi-lo);
+ let path='',prev=0,dots='';
+ for(const r of points){
+ if(!r.fresh||!Number.isFinite(get(r))){prev=0;continue}
+ const t=readingTime(r),x=44+(w-53)*(t-first)/(last-first),level=y(get(r));
+ path+=(t-prev>420000?'M':'L')+x+' '+level+' ';prev=t;
+ if(valid.length<70||t===last)dots+='<circle cx="'+x+'" cy="'+level+'" r="3" fill="#14816f"/>';
+ }
+ svg.innerHTML=[hi,(hi+lo)/2,lo].map(val=>'<text x="0" y="'+(y(val)+4)+'" fill="#577168" font-size="12">'+fmt(val,'',n)+'</text><path stroke="#dce8df" stroke-dasharray="4 4" d="M44 '+y(val)+'H'+w+'"/>').join('')+'<path d="'+path+'" stroke="#10846e" stroke-width="2.5" stroke-linejoin="round" fill="none"/>'+dots;
+ put('range',date(first)+' — '+date(last)+' · '+valid.length+' замеров');
+}
+el('metric').onchange=chart;
+window.addEventListener('resize',()=>{if(rows.length)chart()});
+
+let online=false,pending=null,draft=null,sending=false;
+function ready(){
+ const r=rows[0],goal=el('goal').valueAsNumber;
+ return online&&!sending&&!pending&&r?.fresh&&Date.now()-readingTime(r)<720000&&Number.isFinite(r.target)&&Number.isInteger(goal)&&goal>=10&&goal<=85&&goal!==r.target;
+}
+function buttons(){el('apply').disabled=!ready()}
+function selectGoal(v){el('goal').value=v;buttons()}
+el('goal').oninput=buttons;
+for(const [id,d] of [['plus',1],['minus',-1]]){
+ el(id).onclick=()=>selectGoal(Math.max(10,Math.min(85,Math.round(Number(el('goal').value||rows[0].target)+d))));
+}
+el('apply').onclick=()=>{
+ if(!ready())return;
+ draft={action:'confirmTarget',goal:el('goal').valueAsNumber,expected:rows[0].target};
+ put('change',fmt(draft.expected,'°')+' → '+draft.goal+' °C');el('confirm').showModal();el('cancel').focus()
+};
+el('cancel').onclick=()=>el('confirm').close();
+el('send').onclick=async()=>{
+ el('confirm').close();
+ if(!ready()||draft.expected!==rows[0].target||draft.goal!==el('goal').valueAsNumber)return put('feedback','Данные изменились. Проверьте цель ещё раз.');
+ const session=token;sending=true;buttons();put('feedback','Отправляем команду…');
+ try{
+ const res=await fetch(base+'/functions/v1/boiler-control',{method:'POST',headers:{apikey,Authorization:'Bearer '+session,'Content-Type':'application/json'},body:JSON.stringify(draft),signal:AbortSignal.timeout(22000)});
+ if(session!==token)return;
+ if(res.status===401||res.status===403)return logout('Войдите заново для управления.');
+ if(res.status===409)return put('feedback','Нет свежих данных, цель изменилась или прошла менее минуты с прошлой команды. Проверьте ЭВАН.');
+ if(res.status===422||res.status===400)return put('feedback','Команда отклонена. Проверьте настройки в ЭВАН.');
+ if(!res.ok||(await res.json()).result!=='accepted')throw Error();
+ pending={goal:draft.goal,time:Date.now()};
+ put('feedback','Команда принята. Ждём подтверждения при очередном опросе.');
+ }catch{put('feedback','Результат неизвестен. Проверьте цель в ЭВАН перед повторной отправкой.')}
+ finally{sending=false;buttons()}
+};
+function renderTarget(r,stale){
+ const first=!online;online=!stale;
+ el('note').parentElement.classList.toggle('stale',stale);
+ el('arc').style.strokeDasharray=(Number.isFinite(r.flow)?Math.min(100,Math.max(0,r.flow/85*100)):0)+' 100';
+ if(first||r.target!==Number(el('goal').dataset.last))selectGoal(r.target??'');
+ el('goal').dataset.last=r.target;
+ if(pending&&!stale&&r.target===pending.goal){put('feedback','Котёл подтвердил цель '+r.target+' °C.');pending=null}
+ if(pending&&Date.now()-pending.time>720000){put('feedback','Нет подтверждения. Проверьте цель в ЭВАН.');pending=null}
+ buttons()
 }
 function logout(message=''){
- token='';rows=[];clearInterval(timer);el('panel').hidden=el('exit').hidden=true;el('login').hidden=false;put('error',message);
+ online=false;pending=null;el('confirm').close();token='';rows=[];clearInterval(timer);el('panel').hidden=el('exit').hidden=true;el('login').hidden=false;put('error',message);
 }
 async function refresh(){
  const session=token;
@@ -30,12 +117,12 @@ async function refresh(){
  const data=await res.json();if(session!==token)return;
  rows=data;const r=rows[0];if(!r)return logout('Данных пока нет.');
  el('panel').hidden=el('exit').hidden=false;el('login').hidden=true;
- const stale=!r.fresh||Date.now()-Date.parse(r.ts)>720000;
+ const stale=!r.fresh||Date.now()-Date.parse(r.ts)>720000;renderTarget(r,stale);
  put('note',stale?'Данные устарели. Показан последний замер.':r.status);
  put('flow',fmt(r.flow,'°C'));put('target','Цель '+fmt(r.target,' °C'));
  put('stamp','Опрос '+date(r.ts));put('heat',stale?'Нет свежих данных':r.heating===true?'Идёт нагрев':r.heating===false?'Без нагрева':'—');
  put('pressure',fmt(r.pressure,' бар',2));put('outside',fmt(r.outside,'°C'));put('power',fmt(r.modulation,'%',0));chart();
- }catch{if(session===token){if(el('panel').hidden)logout('Сервис недоступен. Повторите вход позже.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи')}}}
+ }catch{if(session===token){if(el('panel').hidden)logout('Сервис недоступен. Повторите вход позже.');else{put('note','Не удалось обновить данные. Показан прошлый замер.');put('heat','Нет связи');online=false;buttons()}}}
 }
 const redirect='https://feduk11.github.io/kostenkogo-home/';
 const encode=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
